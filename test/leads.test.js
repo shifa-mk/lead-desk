@@ -38,3 +38,32 @@ test('admin can list leads', async () => {
   assert.equal(res.body.length, 1);
   await t.close();
 });
+test('manager sees only their own team leads', async () => {
+  const t = await startTestServer();
+  addUser(t.db, { id: 2, role: 'manager', team: 'sales' });
+  for (const team of ['sales', 'accounts']) {
+    await t.request('/api/leads', {
+      method: 'POST',
+      body: { name: 'A', email: 'a@mail.example', message: 'Hi', team },
+    });
+  }
+  const res = await t.request('/api/leads', { userId: 2 });
+  assert.deepEqual(res.body.map((l) => l.team), ['sales']);
+  await t.close();
+});
+test('manager cannot open or add notes to another team lead', async () => {
+  const t = await startTestServer();
+  addUser(t.db, { id: 2, role: 'manager', team: 'sales' });
+  const created = await t.request('/api/leads', {
+    method: 'POST',
+    body: { name: 'A', email: 'a@mail.example', message: 'Hi', team: 'accounts' },
+  });
+  const path = `/api/leads/${created.body.id}`;
+
+  const view = await t.request(path, { userId: 2 });
+  assert.equal(view.status, 404);
+
+  const note = await t.request(`${path}/notes`, { method: 'POST', userId: 2, body: { text: 'Hello' } });
+  assert.equal(note.status, 404);
+  await t.close();
+});
