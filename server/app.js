@@ -8,9 +8,6 @@ const TEAMS = ['sales', 'accounts'];
 export function createApp({ db, mailer = createMailer(db), clock = () => new Date() } = {}) {
   const app = express();
   app.use(express.json());
-  // Counter for the dashboard. Reset when the day changes.
-  let leadsToday = 0;
-  let counterDay = clock().toDateString();
 
   function currentUser(req) {
     const id = Number(req.get('x-user-id'));
@@ -39,21 +36,29 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     }
     const leadTeam = TEAMS.includes(team) ? team : 'sales';
 
-    await mailer.send({
-      to: email,
-      subject: 'Thanks for your enquiry',
-      body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
-    });
-
+    // Save first: the unique index rejects a repeat, even from another API copy.
     const result = db
-      .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)')
+      .prepare(
+        `INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (submission_id) DO NOTHING`,
+      )
       .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null);
 
-    if (clock().toDateString() !== counterDay) {
-      counterDay = clock().toDateString();
-      leadsToday = 0;
+    if (result.changes === 0) {
+      const existing = db.prepare('SELECT id FROM leads WHERE submission_id = ?').get(submission_id);
+      return res.status(200).json({ id: existing.id });
     }
-    leadsToday += 1;
+
+    try {
+      await mailer.send({
+        to: email,
+        subject: 'Thanks for your enquiry',
+        body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
+      });
+    } catch (err) {
+      // The lead is already saved, so don't tell the visitor it failed.
+      console.error('Thank-you email failed', err);
+    }
 
     res.status(201).json({ id: Number(result.lastInsertRowid) });
   });
@@ -81,11 +86,12 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   });
 
   app.get('/api/leads/:id', requireUser, (req, res) => {
-         const scope = leadScope(req.user);
+    const scope = leadScope(req.user);
     const lead = db
       .prepare(`SELECT * FROM leads WHERE id = ? AND ${scope.where}`)
       .get(Number(req.params.id), ...scope.params);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
+
     const notes = db
       .prepare(
         `SELECT notes.id, notes.content AS text, notes.created_at, users.name AS author
