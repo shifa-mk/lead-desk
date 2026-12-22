@@ -67,3 +67,30 @@ test('manager cannot open or add notes to another team lead', async () => {
   assert.equal(note.status, 404);
   await t.close();
 });
+test('leads today is the same on every API copy', async () => {
+  const first = await startTestServer();
+  const second = await startTestServer({ db: first.db });
+  await first.request('/api/leads', {
+    method: 'POST',
+    body: { name: 'A', email: 'a@mail.example', message: 'Hi' },
+  });
+
+  const res = await second.request('/api/stats');
+  await first.close();
+  await second.close();
+
+  assert.equal(res.body.leadsToday, 1);
+});test('leads today is the same on every API copy', async () => {
+  const first = await startTestServer();
+  const second = await startTestServer({ db: first.db });
+  await first.request('/api/leads', {
+    method: 'POST',
+    body: { name: 'A', email: 'a@mail.example', message: 'Hi' },
+  });
+
+  const res = await second.request('/api/stats');
+  await first.close();
+  await second.close();
+
+  assert.equal(res.body.leadsToday, 1);
+});
