@@ -94,3 +94,30 @@ test('leads today is the same on every API copy', async () => {
 
   assert.equal(res.body.leadsToday, 1);
 });
+test('listing leads uses the same number of queries for any list size', async () => {
+  const t = await startTestServer();
+  addUser(t.db, { id: 1, role: 'admin', team: 'sales' });
+  const addLead = () =>
+    t.db.exec("INSERT INTO leads (name, email, message) VALUES ('A', 'a@mail.example', 'Hi')");
+
+  let queries = 0;
+  const prepare = t.db.prepare.bind(t.db);
+  t.db.prepare = (sql) => {
+    queries += 1;
+    return prepare(sql);
+  };
+  const countQueries = async () => {
+    queries = 0;
+    await t.request('/api/leads', { userId: 1 });
+    return queries;
+  };
+
+  addLead();
+  const withOne = await countQueries();
+  addLead();
+  addLead();
+  const withThree = await countQueries();
+  await t.close();
+
+  assert.equal(withThree, withOne);
+});

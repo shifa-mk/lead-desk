@@ -58,7 +58,7 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     res.status(201).json({ id: Number(result.lastInsertRowid) });
   });
 
-    app.get('/api/stats', (req, res) => {
+  app.get('/api/stats', (req, res) => {
     // Count in the database, which all API copies share. "Today" means today in India.
     const ymd = new Date(clock().getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const start = new Date(`${ymd}T00:00:00+05:30`).toISOString();
